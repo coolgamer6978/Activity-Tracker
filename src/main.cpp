@@ -3,11 +3,13 @@
 #include <cmath>
 #include <TinyGPS++.h>
 #include "MAX30100_PulseOximeter.h"
+#include <Preferences.h>
 //todo> initialise GPS in setup() 
 //code index -> 01 = I2C connection error | 02 = incomplete byte number received 
 //err_code represents actual error code sent my the error.
 //255 represnts defualt value in MPU_data struct for both code and err_code 
 //setup
+Preferences prefer;
 TinyGPSPlus gps;
 PulseOximeter pox;
 HardwareSerial GPS(2);
@@ -15,7 +17,15 @@ bool MAX_Init() {
   return pox.begin();
 }
 //vars
-bool ready_for_RTC;
+uint32_t workout_id = prefer.getUInt("ID",0);
+int chunk_id = 0;
+double last_mpu = 0;
+double last_max = 0;
+double last_neo = 0;
+double main_clk = 0;
+bool ready_for_RTC = false;
+int mode = 0;//mode 0 = idle , mode 1 = workout
+double dist_show = 0;
 int def = 255;
 int I2C_err = 01;
 int incomplete_byte_num = 02;
@@ -190,10 +200,6 @@ RTC_data Read_RTC(NEO_data ext_tmr) {
 NEO_data Read_NEO(){
   bool chk = false;
   NEO_data results{};
-  while (GPS.available())
-  {
-    gps.encode(GPS.read());
-  }
   //longitude , latitude and distance
   if (gps.location.isUpdated() && gps.location.isValid()) {
     chk = true;
@@ -208,6 +214,7 @@ NEO_data Read_NEO(){
     if (dist > cutoff_noise)
     {
       results.distance = dist;
+      dist_show = dist_show + dist;
     }
     else{
       results.distance = 0;
@@ -288,6 +295,45 @@ MAX_data Read_MAX(int count,float sum_bp,int sum_sp){
     results.valid = true;
   }
   return results;
+}
+//container for stored data of each sensor on 60sec interval
+struct container{
+  uint32_t workout_ID;
+  int chunk_id;
+  int start;
+  uint16_t expected_MPU = 3000;
+  uint8_t expected_NEO = 60;
+  MPU_data data_from_mpu[3000]{};
+  NEO_data data_from_neo[60]{};
+  int end;
+};
+container sensor_read(){
+  if (mode == 1){
+    main_clk = millis();
+    container save;
+    NEO_data gps_time;
+    RTC_data time_rtc = Read_RTC(gps_time);
+    int date = time_rtc.date;
+    int hour = time_rtc.hr;
+    int min = time_rtc.min;
+    int sec = time_rtc.sec;
+    int day = time_rtc.day;
+    int mon = time_rtc.month;
+    int year = time_rtc.year;
+    int cnt_mpu = 0;
+    int cnt_neo = 0;
+    while (true){
+      while (GPS.available()){
+        gps.encode(GPS.read());
+      }
+      double now = millis();
+      if (now - last_mpu >= 20){
+        last_mpu = now;
+        MPU_data mpu_reading = Read_MPU();
+      }
+      
+    }
+  }
 }
 void setup() {
 
